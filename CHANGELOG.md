@@ -4,6 +4,18 @@ For each release: what changed for a user, and whether results at a fixed
 seed change. The record of how each release was verified is in this file
 as it stood at the tag `v0.11.2` (`git show v0.11.2:CHANGELOG.md`).
 
+## Unreleased
+
+Documentation only. Fixed-seed results are unchanged.
+
+- `docs/estimate_notes.md`, "Initialisation": with the default
+  initialisation, above a number of samples that depends on the data, the
+  fits can stop at their starting point, and the estimate then falls
+  towards that of a single Gaussian, with a small errorbar and no warning;
+  `init_type='randomized_kmeans'` avoids it. The `init_type` entry of the
+  `estimate` docstring, a line under "Known limitations" in the README and
+  an entry in `docs/design_notes.md` say the same.
+
 ## 0.11.6 (2026-11-19)
 
 Documentation only. Fixed-seed results are unchanged.

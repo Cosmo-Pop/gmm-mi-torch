@@ -678,9 +678,11 @@ def estimate(X, quantity='MI', protocol='batched', n_bootstrap=50,
     init_type : str, default='random_responsibilities'
         GMM initialisation scheme (torch ports of GMM-MI's initialisations):
         'random_responsibilities', 'minmax', 'kmeans' or 'randomized_kmeans'.
-        'random_responsibilities' is cheap and adequate for easy fits; the
-        k-means variants are more robust on well-separated multimodal data.
-        See Notes for their memory at large N.
+        'random_responsibilities' is cheap, but at large N its fits can stop
+        where they start, and the estimate then falls towards that of a
+        single Gaussian; 'randomized_kmeans' avoids that, and the k-means
+        variants are more robust on well-separated multimodal data. See
+        Notes.
     scale : float, optional
         Mean-perturbation scale for 'randomized_kmeans' (GMM-MI's default 1
         when None), or the initial isotropic standard deviation for 'minmax'

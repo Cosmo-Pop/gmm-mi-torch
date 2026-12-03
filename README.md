@@ -163,6 +163,7 @@ measurements behind its constants.
 Mechanisms and measurements for each are in [docs/design_notes.md](docs/design_notes.md).
 
 - MI estimates from a GMM fit carry a positive finite-sample bias that the bootstrap errorbar does not include; below 100 samples the estimator warns.
+- With the default initialisation, above a number of samples that depends on the data (about 10⁴ to 10⁵ in tests), the fits can stop at their starting point, and the estimate then falls towards that of a single Gaussian, which is too low for non-Gaussian dependence, with a small errorbar and no warning; `init_type='randomized_kmeans'` avoids it ([docs/estimate_notes.md](docs/estimate_notes.md), Initialisation).
 - Data with many repeated values, or with a large share of exact zeros, are not fitted reliably by a GMM, however `preprocess='gaussianise'` ranks the repeats; `preprocess='none'` is the more reliable choice there.
 - On CUDA, two runs with the same seed agree only to floating-point rounding, unless `em_chunk` and `mc_chunk` are set to integers and neither run meets a CUDA out-of-memory error (after one, the batch is halved and the stage repeated). A CPU run reproduces bit for bit, with one float32 exception described in [docs/estimate_notes.md](docs/estimate_notes.md).
 - On CUDA with N ≤ 2²⁴, the bootstrap does not draw every sample with exactly equal probability: each sample's probability differs from 1/N by a fixed factor, with a standard deviation of 0.02 at N=10⁶, rising to about 0.24 near N=10⁷. The CPU resample is uniform.

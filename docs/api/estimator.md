@@ -170,7 +170,7 @@ warm-started from the CV-selected parameters.
 | `mc_chunk` | `int or 'auto'` | `'auto'` | Bootstrap replicates whose MC integration is evaluated per batch; 'auto' as for `em_chunk`. The MC samples do not depend on it; results are bitwise invariant on CPU, and on CUDA change only through the order of floating-point summation. |
 | `preprocess` | `{'none', 'gaussianise'}` | `'none'` | 'gaussianise' applies a per-variable rank-probit transform before fitting, which leaves MI, cMI and TC unchanged but can make the density much easier to fit. Not for heavily tied data, and rejected for the KL quantities (see Notes). |
 | `tie_rank` | `{'random', 'average'}` | `'random'` | How gaussianise ranks tied values: 'random' breaks each column's ties with a seeded random ordering; 'average' is the deterministic scipy rankdata convention. See Notes. |
-| `init_type` | `str` | `'random_responsibilities'` | GMM initialisation scheme (torch ports of GMM-MI's initialisations): 'random_responsibilities', 'minmax', 'kmeans' or 'randomized_kmeans'. 'random_responsibilities' is cheap and adequate for easy fits; the k-means variants are more robust on well-separated multimodal data. See Notes for their memory at large N. |
+| `init_type` | `str` | `'random_responsibilities'` | GMM initialisation scheme (torch ports of GMM-MI's initialisations): 'random_responsibilities', 'minmax', 'kmeans' or 'randomized_kmeans'. 'random_responsibilities' is cheap, but at large N its fits can stop where they start, and the estimate then falls towards that of a single Gaussian; 'randomized_kmeans' avoids that, and the k-means variants are more robust on well-separated multimodal data. See Notes. |
 | `scale` | `float, optional` | `None` | Mean-perturbation scale for 'randomized_kmeans' (GMM-MI's default 1 when None), or the initial isotropic standard deviation for 'minmax' (GMM-MI's n-ball rule when None); in standardised units. |
 | `fixed_components_number` | `int, optional` | `None` | If set, skip component selection entirely and fit this many components (best CV init/fold retained, as GMM-MI's fixed_components). Use when k is already known. |
 | `metric_method` | `{'valid', 'aic', 'bic'}` | `'valid'` | Selection metric for the batched protocol. 'valid' is the validation log-likelihood with the parsimony-threshold rule; 'aic'/'bic' refit each k's best CV parameters on the full data and minimise the criterion, as in GMM-MI. |
@@ -206,7 +206,7 @@ https://github.com/Cosmo-Pop/gmm-mi-torch/blob/main/docs/estimate_notes.md
 
 ---
 
-<a href="../../gmm_mi_torch/estimator.py#L904"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="../../gmm_mi_torch/estimator.py#L906"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>class</kbd> `CategoryFit`
 
@@ -230,7 +230,7 @@ Bootstrap fits of one category in `estimate_categorical` (a tuple).
 
 ---
 
-<a href="../../gmm_mi_torch/estimator.py#L980"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="../../gmm_mi_torch/estimator.py#L982"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `estimate_categorical`
 

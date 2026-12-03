@@ -500,6 +500,33 @@ once rerouted stays rerouted. The legacy step streams its samples in
 chunks of `legacy_sample_chunk`, so that its peak of (4d+4)K per sample
 stays inside the GEMM budget with which the replicate chunk was sized.
 
+### `_em_fit_core`, stopping rule and the default initialisation
+
+A replicate stops when its mean per-sample log-likelihood changes by
+less than `threshold_fit` between iterations. With
+'random_responsibilities' every component starts as the single-Gaussian
+fit to all the data plus a perturbation of relative size about
+1/sqrt(N), whatever k, since each is an average over all N samples with
+random weights; and a mixture of identical components is a stationary
+point of EM. The change at the second iteration is mostly the step from
+the all-data start to the training fold, the same for every k. The
+third iteration is the first that measures movement away from the
+start, and its gain falls steeply with N. Measured at float32 on two
+synthetic mixtures in six variables, as the range over fits with 2, 5,
+10 and 20 components and two seeds: 6e-4 to 1.3e-3 at N = 1,000, 4e-5
+to 1.1e-4 at 3,000, 8e-6 to 1.1e-5 at 10,000, 1.4e-6 to 2.9e-6 at
+30,000 and below 1e-6 at 100,000 for a thin filament in a Gaussian halo
+(true total correlation 0.24 nats); 1e-4 to 3.6e-4 at 3,000, 2e-5 to
+6e-5 at 10,000, 8e-6 to 1.9e-5 at 30,000 and 2e-6 to 5e-6 at 100,000
+for a broad wound curve (0.23 nats). Once the gain is below
+`threshold_fit`, the fits with two or more components stop within three
+iterations, still at the single-Gaussian solution. `n_chunk`, float64
+and the CPU did not change the stopping (one seed each at N = 100,000),
+though they changed which stray fits escaped it; fits from the
+randomized k-means and minmax initialisations, which start the
+components apart, did not stop early. Guidance: docs/estimate_notes.md,
+"Initialisation".
+
 ### `_val_ll_core`
 
 Rerouted rows are scored by the centred legacy kernels in the same

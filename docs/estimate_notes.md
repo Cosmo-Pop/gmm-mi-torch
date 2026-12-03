@@ -70,6 +70,48 @@ tied data reliable — prefer preprocess='none' there.
 
 ## Initialisation
 
+The default, 'random_responsibilities', starts every component close to
+the single Gaussian that fits all the data: each component's mean and
+covariance are averages over all N samples with random weights, and
+differ from that Gaussian by about 1/sqrt(N), whatever the number of
+components. EM leaves this point slowly. Above an N that depends on the
+data (about 10^4 to 10^5 samples in the tests below), its first steps
+change the mean log-likelihood by less than `threshold_fit`, and the
+fits with two or more components stop within three iterations without
+having moved. All k then score nearly the same validation
+log-likelihood, a small k is selected, and the estimate falls towards
+that of a single Gaussian, with a small errorbar and no warning. For
+Gaussian data that is the right answer; where the dependence lies in
+non-Gaussian structure it is too low. The walkthrough notebook shows the
+same symptom under a looser `threshold_fit` ("The fit returns
+overlapping components"); at larger N the default threshold is itself
+too loose.
+
+The tests were synthetic Gaussian mixtures with a known total
+correlation of 0.15 to 0.27 nats in 5 to 7 variables, fitted at float32
+with `preprocess='gaussianise'` and `max_components=40`. Where the
+dependence was carried by a thin filament holding about 5 per cent of
+the samples, the default returned about 1 per cent of the true value at
+N = 30,000, 100,000 and 300,000. Where it was carried by broad
+structure, the default returned 97 to 103 per cent at N = 30,000, 82 to
+91 per cent at 100,000 and 51 to 61 per cent, the single-Gaussian value,
+at 300,000. A two-variable MI of 0.11 nats was returned as 0.016 at N =
+100,000. More initialisations do not cure it, because every one starts
+close to the same point. A smaller `threshold_fit` helps only in part:
+at float32 a change in the mean log-likelihood below about 1e-6 reads as
+zero in these tests, so a threshold below that cannot act.
+
+`init_type='randomized_kmeans'`, one of the k-means initialisations of
+Piras et al. (2023), starts the components apart. With it no fit stopped
+early in the same tests, and at N = 100,000 and 300,000 the estimate was
+within 0.005 nats of the true value for the broad structure and between
+0.004 above and 0.022 below it for the filament, where its errorbar
+(0.003 to 0.005) does not cover the deficit. These fits take longer, and
+some warn that replicates reached `max_iter`. At large N, on data not
+expected to be Gaussian, rerun with `init_type='randomized_kmeans'` and
+compare; the selected k (`return_k=True`) is usually small when the fits
+have stopped, but the comparison is the test.
+
 The default and the k-means inits run their
 statistics over the full N per replicate unless `n_chunk` is set, in
 which case they stream over sample chunks like the EM stage; without
