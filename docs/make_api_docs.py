@@ -32,7 +32,7 @@ DOCS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(DOCS)
 API = os.path.join(DOCS, 'api')                 # the pages; the notes stay in docs/
 sys.path.insert(0, ROOT)
-MODULES = ['estimator', 'em', 'selection', 'gaussian', 'plotting']
+MODULES = ['estimator', 'latent', 'em', 'selection', 'gaussian', 'plotting']
 BADGE = ('<a href="../../gmm_mi_torch/{module}.py{anchor}"><img align="right" '
          'style="float:right;" '
          'src="https://img.shields.io/badge/-source-cccccc?style=flat-square">'

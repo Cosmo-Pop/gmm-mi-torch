@@ -14,6 +14,7 @@ Given data `X` of shape `(n_samples, n_variables)`, `estimate` fits one joint GM
 - `'TC'`: total correlation of all columns
 - `'KL_forward'` / `'KL_reverse'`: KL divergence between the two 1-D marginals
 - `estimate_categorical(X, Y)`: MI between a continuous variable and a categorical one (a GMM per category)
+- `latent_information(mu, logvar)`: for a VAE with a Gaussian encoder, the information each latent holds about the data, the total correlation of the latents, and their combination I(x; z) ([docs/latent_notes.md](docs/latent_notes.md))
 
 All quantities are returned in nats. The errorbar is the standard deviation of the estimate over `n_bootstrap` bootstrap resamples of the data. A resample is represented by a weight per sample (the number of times that sample was drawn), not by a copy of the data; each refit starts from the selected model, and all of them run together as one batched EM.
 
@@ -147,13 +148,15 @@ The API reference in `docs/api/`, one page per module, is generated from the doc
 (`python docs/make_api_docs.py`; `pip install ".[docs]"` installs what it needs):
 
 - [docs/api/estimator.md](docs/api/estimator.md): `estimate`, `estimate_categorical`, `FittedGMM`
+- [docs/api/latent.md](docs/api/latent.md): `latent_information`, `LatentInformation`
 - [docs/api/em.md](docs/api/em.md): `em_fit`, `val_ll`
 - [docs/api/selection.md](docs/api/selection.md): `select_batched`, `select_sequential`
 - [docs/api/gaussian.md](docs/api/gaussian.md): Gaussian-mixture helpers (`gmm_score`, `gmm_sample`, `marginal_score`, ...)
 - [docs/api/plotting.md](docs/api/plotting.md): plotting helpers
 
 [docs/estimate_notes.md](docs/estimate_notes.md) gives guidance on using `estimate` (component
-selection, standardisation, preprocessing, initialisation, memory and reproducibility), and
+selection, standardisation, preprocessing, initialisation, memory and reproducibility),
+[docs/latent_notes.md](docs/latent_notes.md) does the same for `latent_information`, and
 [docs/design_notes.md](docs/design_notes.md) explains why the code is shaped as it is, with the
 measurements behind its constants.
 [docs/performance_notes.md](docs/performance_notes.md) covers batch sizes and reproducibility, and large N.

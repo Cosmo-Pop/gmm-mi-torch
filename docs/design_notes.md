@@ -198,6 +198,7 @@ streams are decoupled from each other (compiled from the module constants):
 | default init, replicate r | per-replicate seed drawn from the init generator |
 | bootstrap resample | seed + 10_000 (`_BOOTSTRAP_SEED_OFFSET`) |
 | bootstrap above 2^24, replicate r | per-replicate seed drawn from the bootstrap generator |
+| `latent_information`, draw of z (CPU generator) | seed + 20_000 (`_LATENT_DRAW_SEED_OFFSET`) |
 | CV fold assignment (CPU generator) | seed + 30_000 (`_CV_MASK_SEED_OFFSET`) |
 | gaussianise tie-breaking (one CPU generator, advanced per column) | seed + 40_000 (`_TIE_SEED_OFFSET`) |
 | Monte-Carlo integration, replicate r | seed + 50_000 + r (`_MC_SEED_OFFSET`) |
@@ -526,6 +527,25 @@ though they changed which stray fits escaped it; fits from the
 randomized k-means and minmax initialisations, which start the
 components apart, did not stop early. Guidance: docs/estimate_notes.md,
 "Initialisation".
+
+### `latent_information`, settings of the fit
+
+The total-correlation term is the only one that uses a mixture fit, and
+`_TC_DEFAULTS` holds the three settings in which it departs from
+`estimate`'s defaults. The latents of a trained model are not Gaussian
+one by one, and the total correlation is unchanged by a monotone map of
+each variable, hence `preprocess='gaussianise'`. The data are large and
+their dependence is weak and carried by structure, which is the case in
+which the default initialisation stops at its starting point (the entry
+on the stopping rule above), hence `init_type='randomized_kmeans'`. In
+tests on synthetic mixtures with thin structure at N = 300,000 the fit
+selected up to 40 components under a limit of 40, hence
+`max_components=80`, with a warning when the limit is reached. The
+other terms are computed at float64 whatever the working dtype: they
+are sums over N Gaussians as narrow as exp(-I) of the latent's spread
+for a latent holding I nats. `_DRAW_TOLERANCE` is in standard errors of
+the mean of (z - mu)^2 / exp(logvar), which is 1 with standard error
+sqrt(2/N) for a draw from the encoder. Guidance: docs/latent_notes.md.
 
 ### `_val_ll_core`
 

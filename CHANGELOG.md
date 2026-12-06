@@ -6,8 +6,18 @@ as it stood at the tag `v0.11.2` (`git show v0.11.2:CHANGELOG.md`).
 
 ## Unreleased
 
-Documentation only. Fixed-seed results are unchanged.
+A new function and a documentation note. Fixed-seed results of the
+existing functions are unchanged.
 
+- New function `latent_information(mu, logvar, z=None, ...)`, in the new
+  module `gmm_mi_torch.latent`: for a VAE whose encoder is a Gaussian with
+  diagonal covariance, the mean KL divergence of each latent from the
+  prior, the mutual information of each latent with the data, the total
+  correlation of the latents, and their combination I(x; z), returned as
+  the named tuple `LatentInformation`. Its total-correlation term calls
+  `estimate` with `preprocess='gaussianise'`,
+  `init_type='randomized_kmeans'` and `max_components=80`. Guidance in
+  `docs/latent_notes.md`; API page `docs/api/latent.md`.
 - `docs/estimate_notes.md`, "Initialisation": with the default
   initialisation, above a number of samples that depends on the data, the
   fits can stop at their starting point, and the estimate then falls

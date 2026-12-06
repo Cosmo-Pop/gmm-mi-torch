@@ -11,10 +11,11 @@ import torch
 
 import gmm_mi_torch.estimator
 from gmm_mi_torch import chunking, constants, em, gaussian, precision, selection
-from gmm_mi_torch import estimate, estimate_categorical
+from gmm_mi_torch import latent
+from gmm_mi_torch import estimate, estimate_categorical, latent_information
 
 _PACKAGE_MODULES = (constants, precision, chunking, gaussian, em, selection,
-                    gmm_mi_torch.estimator)
+                    gmm_mi_torch.estimator, latent)
 
 
 def _patch_everywhere(monkeypatch, name, value):
@@ -3554,3 +3555,275 @@ def test_no_outer_product_matmul_one_sample_tail_cuda():
             lambda: out.append(estimate(data, 'MI', **kw, **extra)))
         assert not sites, (extra, dict(sites))
         assert np.isfinite(out[0][0])
+
+
+def _toy_encoder(n, seed, loading=(0.99, 0.95, 0.8, 0.0)):
+    # latents z_j = loading_j source_j + sigma_j noise_j, with correlated
+    # unit-Gaussian sources and loading_j^2 + sigma_j^2 = 1 (a loading of 0
+    # is pure prior noise): I(x; z_j) = KL_j = -log sigma_j, and the latents
+    # are jointly Gaussian
+    rng = np.random.default_rng(seed)
+    loading = np.array(loading)
+    sigma = np.sqrt(1.0 - loading ** 2)
+    corr = np.eye(4)
+    corr[0, 1] = corr[1, 0] = 0.5
+    corr[2, 3] = corr[3, 2] = -0.3
+    mu = rng.multivariate_normal(np.zeros(4), corr, n) * loading
+    logvar = np.broadcast_to(2.0 * np.log(sigma), mu.shape).copy()
+    z = mu + sigma * rng.normal(size=mu.shape)
+    return mu, logvar, z, -np.log(sigma)
+
+
+def _direct_latent_terms(mu, logvar, z):
+    # the integrand log q(z_j|x) - log q(z_j) for every draw and latent, by
+    # one (draw, component) array per latent with no chunks: under the full
+    # mixture, and with the draw's own Gaussian left out
+    n, d = mu.shape
+    full, leave_one_out = np.empty((n, d)), np.empty((n, d))
+    for j in range(d):
+        log_q = -0.5 * ((z[:, j, None] - mu[None, :, j]) ** 2
+                        / np.exp(logvar[None, :, j]) + logvar[None, :, j]
+                        + np.log(2.0 * np.pi))
+        own = np.diag(log_q).copy()
+        full[:, j] = own - (np.logaddexp.reduce(log_q, axis=1) - np.log(n))
+        np.fill_diagonal(log_q, -np.inf)
+        leave_one_out[:, j] = own - (np.logaddexp.reduce(log_q, axis=1)
+                                     - np.log(n - 1))
+    return full, leave_one_out
+
+
+class _RecordedEstimate:
+    # stands in for estimate inside gmm_mi_torch.latent: records each call
+    # and returns a fixed (tc, tc_std, k)
+    def __init__(self, tc=0.1, tc_std=0.01, k=2):
+        self.result, self.calls = (tc, tc_std, k), []
+
+    def __call__(self, X, quantity, **kwargs):
+        self.calls.append((X, quantity, kwargs))
+        return self.result
+
+
+# cheap total-correlation fits for the tests below, under estimate's default
+# initialisation: no test here rests on a k-means initialisation
+_TOY_TC = dict(max_components=3, n_bootstrap=20,
+               init_type='random_responsibilities')
+_TINY_TC = dict(max_components=2, n_bootstrap=2, mc_samples=2000,
+                init_type='random_responsibilities')
+
+
+def test_latent_information_analytic_toy():
+    # every term against its known value on the toy encoder
+    mu, logvar, z, analytic = _toy_encoder(4000, 0)
+    r = latent_information(mu, logvar, z=z, tc_settings=_TOY_TC)
+    kl, kl_se = r.kl.numpy(), r.kl_se.numpy()
+    info, info_se = r.information.numpy(), r.information_se.numpy()
+    loo = r.information_loo.numpy()
+    for v in (r.kl, r.kl_se, r.information, r.information_se,
+              r.information_loo):
+        assert v.shape == (4,) and v.dtype == torch.float64 \
+            and v.device.type == 'cpu'
+    assert (np.abs(kl - analytic) <= SIGMAS * kl_se + 1e-12).all()
+    # the full mixture is biased low and leave-one-out high: they bracket
+    # the known value to within sampling error
+    assert (info - SIGMAS * info_se - 1e-12 <= analytic).all()
+    assert (analytic <= loo + SIGMAS * info_se + 1e-12).all()
+    # the latents are Gaussian: the target is the TC of the sample covariance
+    tc_sample = -0.5 * np.log(np.linalg.det(np.corrcoef(z.T)))
+    assert abs(r.tc - tc_sample) <= SIGMAS * r.tc_std
+    assert isinstance(r.tc_k, int) and 1 <= r.tc_k <= 3
+    assert math.isclose(r.total, info.sum() - r.tc, abs_tol=1e-12)
+
+
+def test_latent_information_matches_direct_computation(monkeypatch):
+    # KL_j, both information values and every standard error equal a direct
+    # computation without chunks, whatever the chunk; the total-correlation
+    # values are fixed by a stand-in, so the total and its error are checked
+    # exactly
+    mu, logvar, z, _ = _toy_encoder(300, 1, loading=(0.999, 0.9, 0.5, 0.0))
+    recorded = _RecordedEstimate(tc=0.1, tc_std=0.01, k=2)
+    monkeypatch.setattr(latent, 'estimate', recorded)
+    full, leave_one_out = _direct_latent_terms(mu, logvar, z)
+    kl = 0.5 * (mu ** 2 + np.exp(logvar) - logvar - 1.0)
+    root_n = np.sqrt(len(mu))
+    for chunk in (7, 512, 10 ** 6):
+        r = latent_information(mu, logvar, z=z, chunk=chunk)
+        close = dict(rtol=0, atol=1e-10)
+        np.testing.assert_allclose(r.kl.numpy(), kl.mean(0), **close)
+        np.testing.assert_allclose(r.kl_se.numpy(),
+                                   kl.std(0, ddof=1) / root_n, **close)
+        np.testing.assert_allclose(r.information.numpy(), full.mean(0),
+                                   **close)
+        np.testing.assert_allclose(r.information_se.numpy(),
+                                   full.std(0, ddof=1) / root_n, **close)
+        np.testing.assert_allclose(r.information_loo.numpy(),
+                                   leave_one_out.mean(0), **close)
+        assert (r.tc, r.tc_std, r.tc_k) == (0.1, 0.01, 2)
+        assert math.isclose(r.total, full.mean(0).sum() - 0.1, abs_tol=1e-10)
+        sum_se = full.sum(1).std(ddof=1) / root_n
+        assert math.isclose(r.total_se, math.hypot(sum_se, 0.01),
+                            abs_tol=1e-10)
+    assert len(recorded.calls) == 3
+
+
+def test_latent_information_passes_settings_to_estimate(monkeypatch):
+    # the total-correlation call: the drawn latents at float64, the three
+    # defaults of this function, the caller's settings laid over them, and
+    # seed, device and dtype passed on
+    mu, logvar, _, _ = _toy_encoder(2000, 2)
+    recorded = _RecordedEstimate()
+    monkeypatch.setattr(latent, 'estimate', recorded)
+    latent.latent_information(mu, logvar, seed=7, device='cpu',
+                              dtype=torch.float32)
+    latent.latent_information(mu, logvar, seed=7, device='cpu',
+                              tc_settings=dict(max_components=5, n_inits=4))
+    latent.latent_information(mu, logvar, seed=8, device='cpu')
+    (z7, quantity, kwargs), (z7_again, _, laid_over), (z8, _, _) = \
+        recorded.calls
+    assert quantity == 'TC'
+    assert kwargs == dict(seed=7, device=torch.device('cpu'),
+                          dtype=torch.float32, return_k=True,
+                          preprocess='gaussianise',
+                          init_type='randomized_kmeans', max_components=80)
+    assert laid_over['max_components'] == 5 and laid_over['n_inits'] == 4 \
+        and laid_over['init_type'] == 'randomized_kmeans' \
+        and laid_over['dtype'] == torch.float64
+    # z is a draw from the encoder, set by the seed
+    assert z7.dtype == torch.float64 and z7.shape == mu.shape
+    scaled = ((z7.numpy() - mu) ** 2 / np.exp(logvar)).mean(0)
+    assert (np.abs(scaled - 1.0) < 5.0 * np.sqrt(2.0 / len(mu))).all()
+    assert torch.equal(z7, z7_again) and not torch.equal(z7, z8)
+
+
+def test_latent_information_leave_one_out_stands_above_at_small_n():
+    # a latent that holds about 4 nats, with 300 samples: the leave-one-out
+    # value stands well above the full-mixture value and the known value
+    # lies between them; for low-information latents the two agree
+    mu, logvar, z, analytic = _toy_encoder(300, 1,
+                                           loading=(0.9998, 0.5, 0.5, 0.0))
+    r = latent_information(mu, logvar, z=z, tc_settings=_TINY_TC)
+    gap = (r.information_loo - r.information).numpy()
+    se = r.information_se.numpy()
+    assert gap[0] > SIGMAS * se[0] and gap[0] > 0.2
+    assert (np.abs(gap[1:]) <= SIGMAS * se[1:] + 1e-12).all()
+    assert r.information[0] < analytic[0] < r.information_loo[0]
+
+
+def test_latent_information_draws_z_from_seed():
+    # without z the result is set by the seed, and KL_j does not depend on
+    # the draw
+    mu, logvar, _, _ = _toy_encoder(600, 2)
+    a = latent_information(mu, logvar, seed=3, tc_settings=_TINY_TC)
+    b = latent_information(mu, logvar, seed=3, tc_settings=_TINY_TC)
+    c = latent_information(mu, logvar, seed=4, tc_settings=_TINY_TC)
+    assert torch.allclose(a.information, b.information, rtol=0, atol=1e-12)
+    assert not torch.allclose(a.information[:3], c.information[:3],
+                              rtol=0, atol=1e-6)
+    assert torch.allclose(a.kl, c.kl, rtol=0, atol=1e-12)
+
+
+def test_latent_information_without_bootstrap_deviation():
+    # one bootstrap replicate has no deviation: tc_std and total_se are
+    # None, and the total is still returned
+    mu, logvar, z, _ = _toy_encoder(600, 3)
+    r = latent_information(mu, logvar, z=z,
+                           tc_settings=dict(_TINY_TC, n_bootstrap=1))
+    assert r.tc_std is None and r.total_se is None
+    assert math.isclose(r.total, r.information.sum().item() - r.tc,
+                        abs_tol=1e-12)
+
+
+def test_latent_information_single_latent(monkeypatch):
+    # one latent has no total correlation: no fit is made, tc is 0 and the
+    # total is that latent's information
+    mu, logvar, z, _ = _toy_encoder(300, 4)
+    recorded = _RecordedEstimate()
+    monkeypatch.setattr(latent, 'estimate', recorded)
+    r = latent_information(mu[:, :1], logvar[:, :1], z=z[:, :1])
+    assert recorded.calls == []
+    assert (r.tc, r.tc_std, r.tc_k) == (0.0, 0.0, 0)
+    assert r.total == r.information.item()
+    assert math.isclose(r.total_se, r.information_se.item(), abs_tol=1e-12)
+
+
+def test_latent_information_rejects_bad_inputs(monkeypatch):
+    # each malformed input fails under its own name, and a wrong setting of
+    # the fit fails in estimate, all before the pass over pairs of samples
+    def not_reached(*args, **kwargs):
+        raise AssertionError('the per-latent pass ran before the error')
+    monkeypatch.setattr(latent, '_per_latent_information', not_reached)
+    mu, logvar, z, _ = _toy_encoder(200, 4)
+    bad_mu, bad_logvar = mu.copy(), logvar.copy()
+    bad_mu[3, 1] = np.nan
+    bad_logvar[3, 1] = -1600.0
+    for args, kwargs, match in (
+            ((mu, logvar[:, :3]), {}, 'must both have shape'),
+            ((mu.T, logvar.T), {}, 'may be transposed'),
+            ((bad_mu, logvar), {}, 'NaN or infinite'),
+            ((mu, bad_logvar), {}, 'zero or infinite at float64'),
+            ((mu, logvar), dict(z=z[:100]), 'must have the shape of mu'),
+            ((mu, logvar), dict(z=mu), 'not a draw from this mu and logvar'),
+            ((mu, logvar), dict(z=z[::-1].copy()), 'not a draw from this'),
+            ((mu, logvar), dict(dtype=torch.float16), 'dtype must be'),
+            ((mu, logvar), dict(device='nowhere'), 'device must be'),
+            ((mu, logvar), dict(chunk=0), 'chunk must be >= 1'),
+            ((mu, logvar), dict(tc_settings=[('n_inits', 1)]), 'a dict'),
+            ((mu, logvar), dict(tc_settings={'seed': 1}),
+             'sets these itself'),
+            ((mu, logvar), dict(tc_settings={'max_component': 3}),
+             'does not have'),
+            ((mu, logvar), dict(tc_settings={'max_components': 0}),
+             'max_components must be >= 1'),
+            ((mu, logvar), dict(tc_settings={'init_type': 'kmean'}),
+             'init_type not known'),
+            ((mu[:6], logvar[:6]), {}, 'smallest training fold')):
+        with pytest.raises(ValueError, match=match):
+            latent_information(*args, **kwargs)
+    with pytest.raises(TypeError, match='chunk must be an integer'):
+        latent_information(mu, logvar, chunk=1.5)
+    # the stand-in is what the function calls: with valid inputs it is reached
+    with pytest.raises(AssertionError, match='per-latent pass ran'):
+        latent_information(mu, logvar, z=z, tc_settings=_TINY_TC)
+
+
+def test_latent_information_warns_at_component_limit(monkeypatch):
+    # a fit that selects the largest number of components tried says so, at
+    # the caller's line; a smaller k, or a fixed number of components, does
+    # not
+    mu, logvar, z, _ = _toy_encoder(300, 5)
+    monkeypatch.setattr(latent, 'estimate', _RecordedEstimate(k=80))
+    with pytest.warns(RuntimeWarning,
+                      match='largest number of components') as record:
+        latent.latent_information(mu, logvar, z=z)
+    assert record[0].filename == __file__
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        latent.latent_information(
+            mu, logvar, z=z, tc_settings=dict(fixed_components_number=80))
+        monkeypatch.setattr(latent, 'estimate', _RecordedEstimate(k=79))
+        latent.latent_information(mu, logvar, z=z)
+
+
+def test_latent_information_warns_on_impossible_values(monkeypatch):
+    # an I_j below zero or above KL_j by more than three standard errors
+    # draws the warning, naming the latents; values inside the band do not
+    kl = torch.ones(3, dtype=torch.float64)
+    se = torch.full((3,), 0.01, dtype=torch.float64)
+    with pytest.warns(RuntimeWarning) as record:
+        latent._warn_if_inconsistent(
+            kl, se, torch.tensor([-0.2, 0.99, 1.2], dtype=torch.float64), se)
+    message = str(record[0].message)
+    assert 'negative for latent(s) [0]' in message
+    assert 'exceeds KL_j for latent(s) [2]' in message
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        latent._warn_if_inconsistent(
+            kl, se, torch.tensor([0.0, 0.99, 1.02], dtype=torch.float64), se)
+    # through the function, at the caller's line: a z that has the second
+    # moment of a draw but always lies one standard deviation outward of
+    # its mean, which makes each latent look more informative than KL_j
+    mu, logvar, _, _ = _toy_encoder(2000, 6)
+    not_a_draw = mu + np.sign(mu + 1e-300) * np.exp(0.5 * logvar)
+    monkeypatch.setattr(latent, 'estimate', _RecordedEstimate())
+    with pytest.warns(RuntimeWarning, match='exceeds KL_j') as record:
+        latent.latent_information(mu, logvar, z=not_a_draw)
+    assert record[0].filename == __file__
