@@ -2201,7 +2201,7 @@ def test_moment_gemm_peak_on_device():
         assert peak <= 1.75 * R * N * K * 4, (N, peak / (R * N * K * 4))
 
 
-def test_byte_models_and_fixed_cost():
+def test_byte_models_and_fixed_cost(monkeypatch):
     # the auto-chunk models re-derived on the GB10
     # (validation/bench_mem_models.py). Unit-level pins on their shape;
     # the measured-peak comparison itself is the bench script's job.
@@ -2230,18 +2230,25 @@ def test_byte_models_and_fixed_cost():
     # the MC model is bounded below by gmm_sample's (S,d,d) gather at K=1
     assert chunking._mc_bytes_per_replicate(1000, 1, 8, f32) >= 1000 * 4 * 98
     assert chunking._mc_bytes_per_replicate(1000, 20, 8, f32) >= 1000 * 4 * (25 * 20)
-    # a stage's fixed allocation comes off the budget before the division
-    saved = torch.cuda.mem_get_info
-    torch.cuda.mem_get_info = lambda dev=None: (2 * 10**9, 4 * 10**9)
-    try:
-        n0 = chunking._auto_chunk(1000, 10**7, 'cuda')
-        n1 = chunking._auto_chunk(1000, 10**7, 'cuda', fixed_bytes=5 * 10**8)
-        assert n1 == n0 - 50
-        assert chunking._resolve_chunk('auto', 1000, 10**7, 'cuda',
-                                       fixed_bytes=5 * 10**8) == n1
-        assert chunking._resolve_chunk(7, 1000, 10**7, 'cuda', fixed_bytes=10**12) == 7
-    finally:
-        torch.cuda.mem_get_info = saved
+    # a stage's fixed allocation comes off the budget before the division.
+    # Every query the sizing makes of the device is faked, so the numbers do
+    # not depend on the machine: 2 GB free, nothing cached, no per-process
+    # memory limit, and no CUDA device needed
+    monkeypatch.setattr(torch.cuda, 'mem_get_info',
+                        lambda dev=None: (2 * 10**9, 4 * 10**9))
+    monkeypatch.setattr(torch.cuda, 'memory_reserved', lambda dev=None: 0)
+    monkeypatch.setattr(torch.cuda, 'memory_allocated', lambda dev=None: 0)
+    monkeypatch.setattr(torch.cuda, 'get_per_process_memory_fraction',
+                        lambda dev=None: 1.0, raising=False)
+    monkeypatch.setattr(torch.cuda, 'current_device', lambda: 0)
+    n0 = chunking._auto_chunk(1000, 10**7, 'cuda')
+    n1 = chunking._auto_chunk(1000, 10**7, 'cuda', fixed_bytes=5 * 10**8)
+    # half of the 2 GB at 10 MB per replicate, then 0.5 GB less
+    assert (n0, n1) == (100, 50)
+    assert chunking._resolve_chunk('auto', 1000, 10**7, 'cuda',
+                                   fixed_bytes=5 * 10**8) == n1
+    assert chunking._resolve_chunk(7, 1000, 10**7, 'cuda',
+                                   fixed_bytes=10**12) == 7
 
 
 def test_init_stage_sized_apart_from_em():

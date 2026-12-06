@@ -26,6 +26,10 @@ existing functions are unchanged.
   `estimate` docstring, a line under "Known limitations" in the README and
   an entry in `docs/design_notes.md` say the same.
 
+- Tests: `test_byte_models_and_fixed_cost` no longer depends on the
+  machine. It failed when a per-process GPU memory limit was set, and
+  with a CUDA build of torch on a machine with no visible GPU.
+
 ## 0.11.6 (2026-11-19)
 
 Documentation only. Fixed-seed results are unchanged.
