@@ -9,6 +9,6 @@ Pure-torch port of GMM-MI (Piras et al. 2023). The entry points live in
 from .estimator import FittedGMM, estimate, estimate_categorical
 from .latent import LatentInformation, latent_information
 
-__version__ = '0.11.6'   # keep in sync with pyproject.toml
+__version__ = '0.12.0'   # keep in sync with pyproject.toml
 __all__ = ['FittedGMM', 'LatentInformation', 'estimate',
            'estimate_categorical', 'latent_information', '__version__']

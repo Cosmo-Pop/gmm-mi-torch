@@ -4,10 +4,10 @@ For each release: what changed for a user, and whether results at a fixed
 seed change. The record of how each release was verified is in this file
 as it stood at the tag `v0.11.2` (`git show v0.11.2:CHANGELOG.md`).
 
-## Unreleased
+## 0.12.0 (2026-12-06)
 
-A new function and a documentation note. Fixed-seed results of the
-existing functions are unchanged.
+A new function, a documentation note and a test fix. Fixed-seed results
+of the existing functions are unchanged.
 
 - New function `latent_information(mu, logvar, z=None, ...)`, in the new
   module `gmm_mi_torch.latent`: for a VAE whose encoder is a Gaussian with
@@ -25,7 +25,6 @@ existing functions are unchanged.
   `init_type='randomized_kmeans'` avoids it. The `init_type` entry of the
   `estimate` docstring, a line under "Known limitations" in the README and
   an entry in `docs/design_notes.md` say the same.
-
 - Tests: `test_byte_models_and_fixed_cost` no longer depends on the
   machine. It failed when a per-process GPU memory limit was set, and
   with a CUDA build of torch on a machine with no visible GPU.
